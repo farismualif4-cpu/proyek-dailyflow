@@ -427,6 +427,60 @@ async function runAiSmartPlannerTests() {
             "24. Usulan berstatus EXPIRED tidak dapat diubah statusnya lagi (Idempoten)"
         );
 
+        // ==========================================
+        // TEST 18: Penolakan JSON Invalid (Tidak ada dummy fallback)
+        // ==========================================
+        const countBeforeInvalidJson = await prisma.aiActionProposal.count({ where: { userId: userA.id } });
+        const invalidJsonRes = await makeRequest("POST", "/ai/planner/suggest", { goal: "TEST_INVALID_JSON" }, tokenA);
+        assert(
+            invalidJsonRes.status === 502 &&
+            invalidJsonRes.body.success === false &&
+            invalidJsonRes.body.message.includes("bukan JSON yang valid"),
+            "25. Respons AI berformat JSON rusak/invalid ditolak dengan HTTP 502 dan error deskriptif (tanpa dummy fallback)"
+        );
+
+        const countAfterInvalidJson = await prisma.aiActionProposal.count({ where: { userId: userA.id } });
+        assert(
+            countBeforeInvalidJson === countAfterInvalidJson,
+            "26. Integritas Terjamin: Tidak ada proposal yang disimpan ke database saat respons AI gagal diparse"
+        );
+
+        // ==========================================
+        // TEST 19: Validasi actionData & Filtering Proposal Invalid
+        // ==========================================
+        const invalidActionRes = await makeRequest("POST", "/ai/planner/suggest", { goal: "TEST_INVALID_ACTION_DATA" }, tokenA);
+        assert(
+            invalidActionRes.status === 200 &&
+            invalidActionRes.body.success === true &&
+            Array.isArray(invalidActionRes.body.data.proposals) &&
+            invalidActionRes.body.data.proposals.length === 1 &&
+            invalidActionRes.body.data.proposals[0].title === "Proposal Valid",
+            "27. Proposal dengan actionData invalid disaring: hanya proposal valid yang dikembalikan ke pengguna"
+        );
+
+        const checkDbInvalidProposal = await prisma.aiActionProposal.findMany({
+            where: { userId: userA.id, title: "Proposal Rusak Tanpa Title di ActionData" },
+        });
+        assert(
+            checkDbInvalidProposal.length === 0,
+            "28. Integritas Terjamin: Proposal dengan actionData invalid TIDAK PERNAH disimpan ke database"
+        );
+
+        // ==========================================
+        // TEST 20: Unit Test parseAndValidateAiResponse
+        // ==========================================
+        const aiPlannerService = require("./src/services/aiPlanner.service");
+        let parseThrows = false;
+        try {
+            aiPlannerService.parseAndValidateAiResponse("teks biasa tanpa json");
+        } catch (err) {
+            parseThrows = err.status === 502;
+        }
+        assert(
+            parseThrows,
+            "29. Method parseAndValidateAiResponse melempar status 502 saat menerima teks non-JSON"
+        );
+
         console.log(`\n==================================================================`);
         console.log(`HASIL TEST STAGE 3 (PLANNER & ENGINE): ${totalPass} PASS, ${totalFail} FAIL`);
         console.log(`==================================================================`);

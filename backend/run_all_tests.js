@@ -18,11 +18,11 @@ const tests = [
     { name: "8. AI Smart Task Planner & Action Engine (Stage 3)", script: "test_ai_smart_planner.js" },
 ];
 
-function runTest(script) {
+function runTest(script, apiUrl) {
     return new Promise((resolve) => {
         const child = spawn(process.execPath, [script], {
             cwd: __dirname,
-            env: process.env,
+            env: { ...process.env, TEST_API_URL: apiUrl },
             stdio: "inherit",
         });
         child.on("close", (code) => {
@@ -37,32 +37,39 @@ function runTest(script) {
 
 async function main() {
     let server;
-    // Start server on port 3000 for integration tests that target localhost:3000
+    let serverPort;
+
+    // Pastikan koneksi database aktif
+    try {
+        process.stdout.write("Menghubungkan ke database Neon... ");
+        const prisma = require("./src/config/prisma");
+        await prisma.$queryRawUnsafe("SELECT 1");
+        console.log("Terhubung!\n");
+    } catch (dbErr) {
+        console.log("\n⚠️ Gagal koneksi database:", dbErr.message);
+    }
+
+    // Start server on an ephemeral port assigned by the OS for clean integration testing
     try {
         await new Promise((resolve, reject) => {
-            server = app.listen(3000, () => {
-                console.log("ℹ️ Server integrasi berjalan di port 3000");
+            server = app.listen(0, "127.0.0.1", () => {
+                serverPort = server.address().port;
+                console.log(`ℹ️ Server integrasi backend berjalan bersih di port ${serverPort}`);
                 resolve();
             });
-            server.on("error", (err) => {
-                if (err.code === "EADDRINUSE") {
-                    console.log("ℹ️ Port 3000 sudah berjalan, menggunakan instance yang ada.");
-                    server = null;
-                    resolve();
-                } else {
-                    reject(err);
-                }
-            });
+            server.on("error", reject);
         });
     } catch (e) {
         console.error("Gagal memulai server test:", e);
+        process.exit(1);
     }
 
+    const apiUrl = `http://127.0.0.1:${serverPort}/api`;
     let allPassed = true;
 
     for (const t of tests) {
         console.log(`\n>>> MENJALANKAN TEST: ${t.name} (${t.script})`);
-        const passed = await runTest(t.script);
+        const passed = await runTest(t.script, apiUrl);
         if (passed) {
             console.log(`>>> HASIL: SUKSES (${t.name})`);
         } else {
@@ -80,7 +87,11 @@ async function main() {
     console.log("================================================================");
 
     if (server) {
-        server.close();
+        if (typeof server.closeAllConnections === "function") {
+            server.closeAllConnections();
+        }
+        await new Promise((resolve) => server.close(resolve));
+        console.log("ℹ️ Server integrasi berhasil dihentikan (tidak ada proses tertinggal).");
     }
 
     process.exit(allPassed ? 0 : 1);

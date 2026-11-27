@@ -1,6 +1,10 @@
 const prisma = require("../config/prisma");
 const { getUserContext } = require("./aiContext.service");
 const openaiService = require("./openai.service");
+const {
+    aiPlannerResponseSchema,
+    singleProposalSchema,
+} = require("../validators/aiPlanner.validator");
 
 /**
  * Service untuk AI Smart Task Planner
@@ -8,6 +12,82 @@ const openaiService = require("./openai.service");
  * dan menghasilkan usulan tindakan terstruktur (AiActionProposal) berstatus PENDING.
  */
 class AiPlannerService {
+    /**
+     * Mem-parse dan memvalidasi output mentah dari OpenAI / Model.
+     * JANGAN MEMBUAT FALLBACK DUMMY PROPOSAL jika parsing gagal.
+     * 
+     * @param {string} rawResponseText
+     * @returns {{ analysis: string, scheduleRecommendation: string, validProposals: Array }}
+     */
+    parseAndValidateAiResponse(rawResponseText) {
+        if (!rawResponseText || typeof rawResponseText !== "string" || rawResponseText.trim() === "") {
+            const err = new Error("Respons dari model AI kosong atau tidak valid.");
+            err.status = 502;
+            throw err;
+        }
+
+        // 1. Bersihkan jika model membungkus dengan markdown code fence ```json ... ```
+        const cleaned = rawResponseText
+            .replace(/^```json\s*/i, "")
+            .replace(/^```\s*/i, "")
+            .replace(/\s*```$/, "")
+            .trim();
+
+        // 2. Parse JSON. JANGAN membuat fallback dummy proposal jika parsing gagal!
+        let parsedJson;
+        try {
+            parsedJson = JSON.parse(cleaned);
+        } catch (parseErr) {
+            const err = new Error(
+                `Format respons AI tidak valid (bukan JSON yang valid). Respons AI tidak dapat diproses: ${parseErr.message}`
+            );
+            err.status = 502;
+            throw err;
+        }
+
+        // 3. Validasi struktur utama (analysis dan scheduleRecommendation)
+        const structureValidation = aiPlannerResponseSchema.safeParse(parsedJson);
+        if (!structureValidation.success) {
+            const issueDetails = structureValidation.error.issues
+                .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+                .join("; ");
+            const err = new Error(
+                `Struktur respons AI tidak memenuhi spesifikasi DailyFlow: ${issueDetails}`
+            );
+            err.status = 502;
+            throw err;
+        }
+
+        const { analysis, scheduleRecommendation, proposals = [] } = structureValidation.data;
+
+        // 4. Validasi setiap proposal dan actionData-nya secara ketat.
+        // Proposal invalid TIDAK BOLEH disimpan ke database.
+        const validProposals = [];
+        const rawProposalsList = Array.isArray(proposals) ? proposals : [];
+
+        for (let i = 0; i < rawProposalsList.length; i++) {
+            const prop = rawProposalsList[i];
+            const proposalValidation = singleProposalSchema.safeParse(prop);
+
+            if (proposalValidation.success) {
+                validProposals.push(proposalValidation.data);
+            } else {
+                const issues = proposalValidation.error.issues
+                    .map((iss) => `${iss.path.join(".")}: ${iss.message}`)
+                    .join(", ");
+                console.warn(
+                    `[AI Planner Validator] Proposal #${i + 1} diabaikan karena actionData/struktur tidak valid: ${issues}`
+                );
+            }
+        }
+
+        return {
+            analysis,
+            scheduleRecommendation,
+            validProposals,
+        };
+    }
+
     /**
      * Menghasilkan rencana tugas cerdas dan proposal tindakan.
      * 
@@ -75,10 +155,11 @@ ${targetTaskContext}`;
 
         let rawResponseText = "";
 
-        // Environment test mock vs Real OpenAI call
+        // Environment test mock vs Real OpenAI call:
+        // ATURAN KETAT: Mock HANYA aktif jika process.env.NODE_ENV === "test" DAN TEST_USE_AI_MOCK === "true"
         if (
             process.env.NODE_ENV === "test" &&
-            (!process.env.OPENAI_API_KEY || process.env.TEST_USE_AI_MOCK === "true")
+            process.env.TEST_USE_AI_MOCK === "true"
         ) {
             rawResponseText = this.getMockPlannerResponse(goal, taskId);
         } else {
@@ -89,50 +170,21 @@ ${targetTaskContext}`;
             rawResponseText = aiResult.reply;
         }
 
-        // 2. Parse hasil JSON dari AI
-        let parsedResult;
-        try {
-            // Bersihkan jika model membungkus dengan markdown code fence ```json ... ```
-            const cleaned = rawResponseText.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/\s*```$/, "").trim();
-            parsedResult = JSON.parse(cleaned);
-        } catch (parseErr) {
-            console.warn("Gagal parse output JSON AI Planner, menggunakan fallback terstruktur:", parseErr.message);
-            parsedResult = {
-                analysis: rawResponseText,
-                scheduleRecommendation: "Fokus pada tugas berprioritas tinggi sesuai daftar di atas.",
-                proposals: [
-                    {
-                        type: "CREATE_TASK",
-                        title: `Tindak lanjut: ${goal.slice(0, 40)}`,
-                        description: `Dibuat dari sasaran perencanaan: ${goal}`,
-                        reason: "Usulan tugas baru berdasarkan sasaran yang Anda berikan",
-                        actionData: {
-                            title: `Tindak lanjut: ${goal.slice(0, 40)}`,
-                            description: `Dibuat dari sasaran: ${goal}`,
-                            priority: "HIGH",
-                            dueDate: null,
-                        },
-                    },
-                ],
-            };
-        }
+        // 2. Parse & Validasi respon AI secara ketat
+        const { analysis, scheduleRecommendation, validProposals } =
+            this.parseAndValidateAiResponse(rawResponseText);
 
-        const { analysis, scheduleRecommendation, proposals = [] } = parsedResult;
-
-        // 3. Simpan proposal ke database berstatus PENDING (TIDAK mengubah tabel Task)
+        // 3. Simpan HANYA proposal yang valid ke database berstatus PENDING (TIDAK mengubah tabel Task)
         const createdProposals = [];
-        for (const p of proposals) {
-            const validTypes = ["CREATE_TASK", "UPDATE_TASK", "BATCH_CREATE_TASKS", "DELETE_TASK"];
-            if (!validTypes.includes(p.type)) continue;
-
+        for (const p of validProposals) {
             const record = await prisma.aiActionProposal.create({
                 data: {
                     type: p.type,
                     status: "PENDING",
-                    title: p.title || "Usulan Tindakan Tugas",
+                    title: p.title,
                     description: p.description || null,
                     reason: p.reason || null,
-                    actionData: p.actionData || {},
+                    actionData: p.actionData,
                     userId,
                     conversationId: conversationId || null,
                 },
@@ -141,8 +193,8 @@ ${targetTaskContext}`;
         }
 
         return {
-            analysis: analysis || "Rencana tugas berhasil dianalisis.",
-            scheduleRecommendation: scheduleRecommendation || "Rekomendasi jadwal telah disiapkan.",
+            analysis,
+            scheduleRecommendation,
             proposals: createdProposals,
         };
     }
@@ -151,6 +203,51 @@ ${targetTaskContext}`;
      * Mock response khusus untuk environment test (NODE_ENV === 'test').
      */
     getMockPlannerResponse(goal, taskId) {
+        // Mock skenario pengujian respons JSON invalid
+        if (goal === "TEST_INVALID_JSON") {
+            return "INI_BUKAN_JSON_VALID: { analysis: missing_quote, proposals: [ ";
+        }
+
+        // Mock skenario pengujian actionData invalid:
+        // Memberikan 1 proposal valid dan 1 proposal invalid (CREATE_TASK tanpa title)
+        if (goal === "TEST_INVALID_ACTION_DATA") {
+            return JSON.stringify({
+                analysis: "Analisis pengujian filter actionData.",
+                scheduleRecommendation: "Rekomendasi jadwal pengujian filter.",
+                proposals: [
+                    {
+                        type: "CREATE_TASK",
+                        title: "Proposal Valid",
+                        description: "Deskripsi valid",
+                        reason: "Alasan valid",
+                        actionData: {
+                            title: "Tugas Valid yang Sah",
+                            priority: "HIGH",
+                            dueDate: null,
+                        },
+                    },
+                    {
+                        type: "CREATE_TASK",
+                        title: "Proposal Rusak Tanpa Title di ActionData",
+                        description: "Proposal ini harus diabaikan dan TIDAK disimpan ke database",
+                        reason: "Menguji pencegahan penyimpanan data invalid",
+                        actionData: {
+                            description: "Hanya ada deskripsi, judul sengaja dikosongkan",
+                        },
+                    },
+                    {
+                        type: "UPDATE_TASK",
+                        title: "Proposal Rusak Tanpa taskId",
+                        description: "UPDATE_TASK tanpa taskId",
+                        reason: "Menguji penolakan UPDATE_TASK invalid",
+                        actionData: {
+                            title: "Judul Baru",
+                        },
+                    },
+                ],
+            });
+        }
+
         if (taskId) {
             return JSON.stringify({
                 analysis: `Analisis untuk memecah tugas ${taskId}: Proyek ini memerlukan beberapa tahap eksekusi bertahap.`,
