@@ -11,6 +11,7 @@ const {
     deleteConversation,
     getAiQuota,
     planSmartTasks,
+    assistNotes,
     getProposals,
     getProposalById,
     approveProposal,
@@ -25,6 +26,9 @@ router.post("/chat", aiRateLimiter, chatWithAi);
 
 // POST /api/ai/planner/suggest (dengan rate limiting per menit)
 router.post("/planner/suggest", aiRateLimiter, planSmartTasks);
+
+// POST /api/ai/notes/assist (dengan rate limiting per menit)
+router.post("/notes/assist", aiRateLimiter, assistNotes);
 
 // GET /api/ai/conversations
 router.get("/conversations", getConversations);

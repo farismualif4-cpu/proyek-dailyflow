@@ -16,6 +16,7 @@ const tests = [
     { name: "6. Dashboard API", script: "test_dashboard_api.js" },
     { name: "7. AI Foundation API (Stage 1)", script: "test_ai_foundation.js" },
     { name: "8. AI Smart Task Planner & Action Engine (Stage 3)", script: "test_ai_smart_planner.js" },
+    { name: "9. AI Notes Assistant (Stage 4)", script: "test_ai_notes_assistant.js" },
 ];
 
 function runTest(script, apiUrl) {

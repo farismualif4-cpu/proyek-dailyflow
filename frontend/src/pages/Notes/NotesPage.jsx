@@ -8,8 +8,10 @@ import {
   Tag,
   Clock,
   X,
+  Sparkles,
 } from 'lucide-react';
 import { notesAPI } from '../../services/api';
+import AiNotesAssistantModal from '../../components/Ai/AiNotesAssistantModal';
 
 const NotesPage = () => {
   const [notes, setNotes] = useState([]);
@@ -27,6 +29,10 @@ const NotesPage = () => {
   });
   const [modalSubmitting, setModalSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
+
+  // AI Notes Assistant State
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [selectedNoteForAi, setSelectedNoteForAi] = useState(null);
 
   const fetchNotes = useCallback(async (searchQuery = search, category = categoryFilter) => {
     try {
@@ -139,9 +145,29 @@ const NotesPage = () => {
           />
         </div>
 
-        <button className="btn btn-primary" onClick={handleOpenCreateModal}>
-          <Plus size={18} /> Tulis Catatan
-        </button>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              setSelectedNoteForAi(null);
+              setAiModalOpen(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              borderColor: 'var(--accent)',
+              color: 'var(--accent)',
+              fontWeight: 600,
+            }}
+          >
+            <Sparkles size={16} /> AI Notes Assistant
+          </button>
+
+          <button className="btn btn-primary" onClick={handleOpenCreateModal}>
+            <Plus size={18} /> Tulis Catatan
+          </button>
+        </div>
       </div>
 
       {/* Category Filter Tags */}
@@ -227,6 +253,17 @@ const NotesPage = () => {
                 <div style={{ display: 'flex', gap: '0.35rem' }}>
                   <button
                     className="btn-icon-sm"
+                    style={{ color: 'var(--accent)' }}
+                    onClick={() => {
+                      setSelectedNoteForAi(note);
+                      setAiModalOpen(true);
+                    }}
+                    title="Analisis Catatan dengan AI"
+                  >
+                    <Sparkles size={15} />
+                  </button>
+                  <button
+                    className="btn-icon-sm"
                     onClick={() => handleOpenEditModal(note)}
                     title="Edit Catatan"
                   >
@@ -296,7 +333,37 @@ const NotesPage = () => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Isi Catatan</label>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '0.4rem',
+                    }}
+                  >
+                    <label className="form-label" style={{ marginBottom: 0 }}>
+                      Isi Catatan
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setSelectedNoteForAi(editingNote || null);
+                        setAiModalOpen(true);
+                      }}
+                      style={{
+                        fontSize: '0.75rem',
+                        padding: '0.2rem 0.5rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.3rem',
+                        color: 'var(--accent)',
+                        borderColor: 'var(--accent)',
+                      }}
+                    >
+                      <Sparkles size={12} /> AI Assist
+                    </button>
+                  </div>
                   <textarea
                     className="form-textarea"
                     rows={6}
@@ -323,6 +390,36 @@ const NotesPage = () => {
           </div>
         </div>
       )}
+
+      {/* AI Notes Assistant Modal */}
+      <AiNotesAssistantModal
+        isOpen={aiModalOpen}
+        onClose={() => {
+          setAiModalOpen(false);
+          setSelectedNoteForAi(null);
+        }}
+        selectedNote={selectedNoteForAi}
+        draftContent={formData.content}
+        draftTitle={formData.title}
+        onApplyCategory={(cat) => {
+          if (editingNote) {
+            notesAPI.update(editingNote.id, { category: cat }).then(() => fetchNotes());
+          }
+          setFormData((prev) => ({ ...prev, category: cat }));
+        }}
+        onApplySummary={(sum) => {
+          const summaryAppend = `\n\n---\n**Rangkuman AI:**\n${sum}`;
+          if (editingNote) {
+            const newContent = (editingNote.content || '') + summaryAppend;
+            notesAPI.update(editingNote.id, { content: newContent }).then(() => fetchNotes());
+          }
+          setFormData((prev) => ({
+            ...prev,
+            content: (prev.content || '') + summaryAppend,
+          }));
+        }}
+        onTasksChanged={() => fetchNotes()}
+      />
     </div>
   );
 };

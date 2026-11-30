@@ -1,10 +1,12 @@
 const prisma = require("../config/prisma");
 const { chatMessageSchema } = require("../validators/ai.validator");
 const { plannerSuggestSchema } = require("../validators/aiPlanner.validator");
+const { notesAssistRequestSchema } = require("../validators/aiNotes.validator");
 const { checkAndConsumeQuota, getQuotaStatus } = require("../services/aiQuota.service");
 const { getUserContext } = require("../services/aiContext.service");
-const openaiService = require("../services/openai.service");
+const openaiService = require("./../services/openai.service");
 const aiPlannerService = require("../services/aiPlanner.service");
+const aiNotesService = require("../services/aiNotes.service");
 const aiActionEngineService = require("../services/aiActionEngine.service");
 
 // ==========================================
@@ -339,6 +341,65 @@ const planSmartTasks = async (req, res) => {
 };
 
 // ==========================================
+// AI NOTES ASSISTANT
+// ==========================================
+const assistNotes = async (req, res) => {
+    try {
+        const validation = notesAssistRequestSchema.safeParse(req.body);
+
+        if (!validation.success) {
+            return res.status(400).json({
+                success: false,
+                message: "Validasi permintaan asisten catatan gagal",
+                errors: validation.error.flatten().fieldErrors,
+            });
+        }
+
+        const { noteId, title, content, mode } = validation.data;
+        const userId = req.user.id;
+
+        // Periksa dan konsumsi kuota AI harian secara aman
+        let quota;
+        try {
+            quota = await checkAndConsumeQuota(userId);
+        } catch (quotaError) {
+            if (quotaError.status === 429) {
+                return res.status(429).json({
+                    success: false,
+                    message: quotaError.message,
+                    code: quotaError.code || "AI_QUOTA_EXCEEDED",
+                    quota: quotaError.quota,
+                });
+            }
+            throw quotaError;
+        }
+
+        // Panggil service AI Notes Assistant
+        const assistResult = await aiNotesService.assistNotes({
+            userId,
+            noteId,
+            title,
+            content,
+            mode,
+        });
+
+        return res.status(200).json({
+            success: true,
+            data: {
+                ...assistResult,
+                quota,
+            },
+        });
+    } catch (error) {
+        console.error("AI Notes Assistant error:", error);
+        return res.status(error.status || 500).json({
+            success: false,
+            message: error.message || "Terjadi kesalahan pada server saat memproses asisten catatan AI",
+        });
+    }
+};
+
+// ==========================================
 // GET ACTION PROPOSALS
 // ==========================================
 const getProposals = async (req, res) => {
@@ -436,6 +497,7 @@ module.exports = {
     deleteConversation,
     getAiQuota,
     planSmartTasks,
+    assistNotes,
     getProposals,
     getProposalById,
     approveProposal,

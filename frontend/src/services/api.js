@@ -101,6 +101,7 @@ export const aiAPI = {
   deleteConversation: (id) => api.delete(`/ai/conversations/${id}`),
   getQuota: () => api.get('/ai/quota'),
   planSmartTasks: (data) => api.post('/ai/planner/suggest', data, { timeout: 35000 }),
+  assistNotes: (data) => api.post('/ai/notes/assist', data, { timeout: 35000 }),
   getProposals: (params) => api.get('/ai/proposals', { params }),
   getProposalById: (id) => api.get(`/ai/proposals/${id}`),
   approveProposal: (id) => api.post(`/ai/proposals/${id}/approve`),
