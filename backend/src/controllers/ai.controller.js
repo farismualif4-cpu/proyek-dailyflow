@@ -2,9 +2,9 @@ const prisma = require("../config/prisma");
 const { chatMessageSchema } = require("../validators/ai.validator");
 const { plannerSuggestSchema } = require("../validators/aiPlanner.validator");
 const { notesAssistRequestSchema } = require("../validators/aiNotes.validator");
-const { checkAndConsumeQuota, getQuotaStatus } = require("../services/aiQuota.service");
+const { checkAndConsumeQuota, getQuotaStatus, refundQuota } = require("../services/aiQuota.service");
 const { getUserContext } = require("../services/aiContext.service");
-const openaiService = require("./../services/openai.service");
+const openaiService = require("../services/openai.service");
 const aiPlannerService = require("../services/aiPlanner.service");
 const aiNotesService = require("../services/aiNotes.service");
 const aiActionEngineService = require("../services/aiActionEngine.service");
@@ -44,8 +44,9 @@ const chatWithAi = async (req, res) => {
             throw quotaError;
         }
 
-        // 3. Cari atau buat percakapan baru (terisolasi per req.user.id)
+        // 3. Cari atau siapkan percakapan (terisolasi per req.user.id)
         let conversation;
+        let isNewConversation = false;
         if (conversationId) {
             conversation = await prisma.aiConversation.findFirst({
                 where: {
@@ -61,6 +62,7 @@ const chatWithAi = async (req, res) => {
             });
 
             if (!conversation) {
+                await refundQuota(userId);
                 return res.status(404).json({
                     success: false,
                     message: "Percakapan tidak ditemukan atau bukan milik Anda",
@@ -79,6 +81,7 @@ const chatWithAi = async (req, res) => {
                     messages: true,
                 },
             });
+            isNewConversation = true;
         }
 
         // 4. Ambil konteks data produktivitas pengguna (multi-tenant strictly scoped)
@@ -91,43 +94,52 @@ Jawab dengan bahasa Indonesia yang jelas, sopan, dan to-the-point. Format jawaba
 
 ${userContext}`;
 
-        // 5. Simpan pesan pengguna ke database
-        await prisma.aiMessage.create({
-            data: {
-                conversationId: conversation.id,
-                role: "user",
-                content: message,
-            },
-        });
-
-        // 6. Susun riwayat percakapan untuk model AI
+        // 5. Susun riwayat percakapan untuk model AI
         const conversationHistory = conversation.messages.map((m) => ({
             role: m.role,
             content: m.content,
         }));
 
-        // 7. Panggil model OpenAI / Responses API
-        const aiResponse = await openaiService.generateResponse({
-            systemPrompt,
-            userMessage: message,
-            conversationHistory,
-        });
+        // 6. Panggil model OpenAI / Responses API sebelum menulis pesan ke DB agar tidak meninggalkan pesan yatim jika gagal
+        let aiResponse;
+        try {
+            aiResponse = await openaiService.generateResponse({
+                systemPrompt,
+                userMessage: message,
+                conversationHistory,
+            });
+        } catch (aiError) {
+            await refundQuota(userId);
+            if (isNewConversation) {
+                await prisma.aiConversation.deleteMany({
+                    where: { id: conversation.id, userId },
+                }).catch(() => {});
+            }
+            throw aiError;
+        }
 
-        // 8. Simpan respons AI ke database
-        const assistantMessage = await prisma.aiMessage.create({
-            data: {
-                conversationId: conversation.id,
-                role: "assistant",
-                content: aiResponse.reply,
-                tokens: aiResponse.usage?.totalTokens || null,
-            },
-        });
-
-        // Update timestamp percakapan
-        await prisma.aiConversation.update({
-            where: { id: conversation.id },
-            data: { updatedAt: new Date() },
-        });
+        // 7. Simpan pasangan pesan user & assistant ke database setelah AI berhasil merespons
+        const [, assistantMessage] = await prisma.$transaction([
+            prisma.aiMessage.create({
+                data: {
+                    conversationId: conversation.id,
+                    role: "user",
+                    content: message,
+                },
+            }),
+            prisma.aiMessage.create({
+                data: {
+                    conversationId: conversation.id,
+                    role: "assistant",
+                    content: aiResponse.reply,
+                    tokens: aiResponse.usage?.totalTokens || null,
+                },
+            }),
+            prisma.aiConversation.update({
+                where: { id: conversation.id },
+                data: { updatedAt: new Date() },
+            }),
+        ]);
 
         return res.status(200).json({
             success: true,
@@ -140,6 +152,8 @@ ${userContext}`;
                     createdAt: assistantMessage.createdAt,
                 },
                 quota,
+                isFallback: Boolean(aiResponse.isFallback),
+                fallbackReason: aiResponse.fallbackReason || null,
             },
         });
     } catch (error) {
@@ -147,6 +161,7 @@ ${userContext}`;
 
         return res.status(error.status || 500).json({
             success: false,
+            code: error.code || "AI_CHAT_ERROR",
             message: error.message || "Terjadi kesalahan pada server saat memproses chat AI",
         });
     }
@@ -316,13 +331,19 @@ const planSmartTasks = async (req, res) => {
             throw quotaError;
         }
 
-        // Panggil service AI Planner
-        const planResult = await aiPlannerService.planTasks({
-            userId,
-            goal,
-            taskId,
-            conversationId,
-        });
+        // Panggil service AI Planner (refund kuota jika gagal upstream)
+        let planResult;
+        try {
+            planResult = await aiPlannerService.planTasks({
+                userId,
+                goal,
+                taskId,
+                conversationId,
+            });
+        } catch (planError) {
+            await refundQuota(userId);
+            throw planError;
+        }
 
         return res.status(200).json({
             success: true,
@@ -335,6 +356,7 @@ const planSmartTasks = async (req, res) => {
         console.error("Plan smart tasks error:", error);
         return res.status(error.status || 500).json({
             success: false,
+            code: error.code || "AI_PLANNER_ERROR",
             message: error.message || "Terjadi kesalahan pada server saat merencanakan tugas dengan AI",
         });
     }
@@ -374,14 +396,20 @@ const assistNotes = async (req, res) => {
             throw quotaError;
         }
 
-        // Panggil service AI Notes Assistant
-        const assistResult = await aiNotesService.assistNotes({
-            userId,
-            noteId,
-            title,
-            content,
-            mode,
-        });
+        // Panggil service AI Notes Assistant (refund kuota jika gagal upstream)
+        let assistResult;
+        try {
+            assistResult = await aiNotesService.assistNotes({
+                userId,
+                noteId,
+                title,
+                content,
+                mode,
+            });
+        } catch (assistError) {
+            await refundQuota(userId);
+            throw assistError;
+        }
 
         return res.status(200).json({
             success: true,
@@ -394,9 +422,27 @@ const assistNotes = async (req, res) => {
         console.error("AI Notes Assistant error:", error);
         return res.status(error.status || 500).json({
             success: false,
+            code: error.code || "AI_NOTES_ERROR",
             message: error.message || "Terjadi kesalahan pada server saat memproses asisten catatan AI",
         });
     }
+};
+
+// ==========================================
+// GET AI ENGINE STATUS (SAFE DIAGNOSTIC)
+// ==========================================
+const getAiStatus = async (req, res) => {
+    const hasKey = Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim().length > 0);
+    const devFallback = openaiService.isDevFallbackAllowed();
+    return res.status(200).json({
+        success: true,
+        data: {
+            configured: hasKey,
+            model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+            devFallbackEnabled: devFallback,
+            environment: process.env.NODE_ENV || "development",
+        },
+    });
 };
 
 // ==========================================
@@ -496,6 +542,7 @@ module.exports = {
     getConversationById,
     deleteConversation,
     getAiQuota,
+    getAiStatus,
     planSmartTasks,
     assistNotes,
     getProposals,

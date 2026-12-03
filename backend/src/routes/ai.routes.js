@@ -10,6 +10,7 @@ const {
     getConversationById,
     deleteConversation,
     getAiQuota,
+    getAiStatus,
     planSmartTasks,
     assistNotes,
     getProposals,
@@ -41,6 +42,9 @@ router.delete("/conversations/:id", deleteConversation);
 
 // GET /api/ai/quota
 router.get("/quota", getAiQuota);
+
+// GET /api/ai/status
+router.get("/status", getAiStatus);
 
 // Action Proposals Endpoints
 // GET /api/ai/proposals

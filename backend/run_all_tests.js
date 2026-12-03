@@ -40,14 +40,23 @@ async function main() {
     let server;
     let serverPort;
 
-    // Pastikan koneksi database aktif
-    try {
-        process.stdout.write("Menghubungkan ke database Neon... ");
-        const prisma = require("./src/config/prisma");
-        await prisma.$queryRawUnsafe("SELECT 1");
-        console.log("Terhubung!\n");
-    } catch (dbErr) {
-        console.log("\n⚠️ Gagal koneksi database:", dbErr.message);
+    // Pastikan koneksi database aktif dengan retry (mengantisipasi cold-start Neon)
+    const prisma = require("./src/config/prisma");
+    let dbReady = false;
+    for (let attempt = 1; attempt <= 6; attempt++) {
+        try {
+            process.stdout.write(`Menghubungkan ke database Neon (percobaan ${attempt}/6)... `);
+            await prisma.$queryRawUnsafe("SELECT 1");
+            console.log("Terhubung!\n");
+            dbReady = true;
+            break;
+        } catch (dbErr) {
+            console.log("Menunggu database aktif...");
+            await new Promise((r) => setTimeout(r, 2500));
+        }
+    }
+    if (!dbReady) {
+        console.log("⚠️ Koneksi awal ke database masih lambat, test tetap dilanjutkan...\n");
     }
 
     // Start server on an ephemeral port assigned by the OS for clean integration testing

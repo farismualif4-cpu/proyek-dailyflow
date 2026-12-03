@@ -179,9 +179,9 @@ const AiNotesAssistantModalContent = ({
                     border:
                       mode === item.id
                         ? '2px solid var(--accent)'
-                        : '1px solid var(--border-color)',
+                        : '1px solid var(--border)',
                     backgroundColor:
-                      mode === item.id ? 'var(--accent-light)' : 'var(--card-bg)',
+                      mode === item.id ? 'var(--accent-light)' : 'var(--bg-card)',
                     color: mode === item.id ? 'var(--accent)' : 'var(--text-primary)',
                     cursor: 'pointer',
                     textAlign: 'left',
@@ -243,7 +243,7 @@ const AiNotesAssistantModalContent = ({
           >
             {loading ? (
               <>
-                <Loader2 size={18} className="spin" /> Menganalisis Catatan dengan AI...
+                <Loader2 size={18} className="animate-spin" /> Menganalisis Catatan dengan AI...
               </>
             ) : (
               <>
@@ -275,7 +275,7 @@ const AiNotesAssistantModalContent = ({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '1.25rem',
-                borderTop: '1px solid var(--border-color)',
+                borderTop: '1px solid var(--border)',
                 paddingTop: '1.25rem',
               }}
             >
@@ -283,8 +283,8 @@ const AiNotesAssistantModalContent = ({
               {result.summary && (
                 <div
                   style={{
-                    backgroundColor: 'var(--card-bg)',
-                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
                     borderRadius: '10px',
                     padding: '1rem',
                   }}
@@ -350,8 +350,8 @@ const AiNotesAssistantModalContent = ({
               {result.suggestedCategory && (
                 <div
                   style={{
-                    backgroundColor: 'var(--card-bg)',
-                    border: '1px solid var(--border-color)',
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border)',
                     borderRadius: '10px',
                     padding: '1rem',
                     display: 'flex',
@@ -466,7 +466,7 @@ const AiNotesAssistantModalContent = ({
                       <ActionProposalCard
                         key={proposal.id}
                         proposal={proposal}
-                        onActionSuccess={() => {
+                        onProposalUpdated={() => {
                           if (onTasksChanged) onTasksChanged();
                         }}
                       />
@@ -479,7 +479,7 @@ const AiNotesAssistantModalContent = ({
         </div>
 
         {/* Footer Modal */}
-        <div className="modal-footer" style={{ borderTop: '1px solid var(--border-color)' }}>
+        <div className="modal-footer" style={{ borderTop: '1px solid var(--border)' }}>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
             Data catatan aman dan tidak diubah tanpa persetujuan Anda.
           </span>

@@ -133,14 +133,10 @@ const SmartTaskPlannerModal = ({
                 }}
               />
               <button
-                className="btn-primary"
+                className="btn btn-primary"
                 onClick={() => handleGeneratePlan()}
                 disabled={(!goal.trim() && !targetTask) || loading}
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.65rem 1.1rem',
                   whiteSpace: 'nowrap',
                 }}
               >

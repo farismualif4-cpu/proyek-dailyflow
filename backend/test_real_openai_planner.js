@@ -25,9 +25,10 @@ async function runRealOpenAiTest() {
 
     let testUser = null;
     try {
-        // ATURAN 6: Pastikan bukan environment test mock
+        // ATURAN 6: Pastikan bukan environment test mock atau dev fallback
         process.env.NODE_ENV = "development";
         delete process.env.TEST_USE_AI_MOCK;
+        delete process.env.AI_DEV_FALLBACK;
 
         // Siapkan user temporer untuk pengujian konteks nyata
         const timestamp = Date.now();

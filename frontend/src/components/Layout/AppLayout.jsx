@@ -68,7 +68,9 @@ const AppLayout = () => {
       <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
           <div className="logo-container">
-            <Sparkles className="logo-icon" size={24} />
+            <div className="logo-badge">
+              <Sparkles size={18} />
+            </div>
             <span>DailyFlow</span>
           </div>
           <button
@@ -132,6 +134,18 @@ const AppLayout = () => {
             </button>
             <h1 className="page-title">{getPageTitle()}</h1>
           </div>
+          {location.pathname !== '/ai' && (
+            <div className="header-right">
+              <button
+                className="header-ai-pill"
+                onClick={() => navigate('/ai')}
+                title="Buka AI Workspace"
+              >
+                <Sparkles size={14} />
+                <span>AI Workspace</span>
+              </button>
+            </div>
+          )}
         </header>
 
         <main className="main-content">

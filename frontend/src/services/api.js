@@ -7,7 +7,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 15000, // 15 detik untuk mengantisipasi cold-start Neon
+  timeout: 30000, // 30 detik untuk mengantisipasi cold-start Neon & AI responses
 });
 
 // Request Interceptor: Selalu sematkan Token JWT jika tersedia
@@ -26,7 +26,11 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const reqUrl = error.config?.url || '';
+    const errCode = error.response?.data?.code || '';
+    const isUpstreamAiError = errCode.startsWith('OPENAI_');
+
+    if (error.response && error.response.status === 401 && !isUpstreamAiError && !reqUrl.includes('/auth/login')) {
       // Hapus token lokal jika kedaluwarsa atau tidak valid
       localStorage.removeItem('dailyflow_token');
       localStorage.removeItem('dailyflow_user');
@@ -100,6 +104,7 @@ export const aiAPI = {
   getConversationById: (id) => api.get(`/ai/conversations/${id}`),
   deleteConversation: (id) => api.delete(`/ai/conversations/${id}`),
   getQuota: () => api.get('/ai/quota'),
+  getStatus: () => api.get('/ai/status'),
   planSmartTasks: (data) => api.post('/ai/planner/suggest', data, { timeout: 35000 }),
   assistNotes: (data) => api.post('/ai/notes/assist', data, { timeout: 35000 }),
   getProposals: (params) => api.get('/ai/proposals', { params }),

@@ -111,7 +111,28 @@ const getQuotaStatus = async (userId) => {
     };
 };
 
+/**
+ * Mengembalikan 1 kuota jika pemanggilan ke provider AI eksternal gagal
+ * sehingga pengguna tidak dirugikan saat terjadi gangguan server AI.
+ *
+ * @param {string} userId
+ */
+const refundQuota = async (userId) => {
+    const today = getTodayUtcDate();
+    try {
+        await prisma.$executeRaw`
+            UPDATE "AiUsageLog"
+            SET "requestCount" = GREATEST("requestCount" - 1, 0), "updatedAt" = NOW()
+            WHERE "userId" = ${userId}
+              AND "date" = ${today}::date
+        `;
+    } catch (err) {
+        console.warn("Refund quota warning:", err.message);
+    }
+};
+
 module.exports = {
     checkAndConsumeQuota,
     getQuotaStatus,
+    refundQuota,
 };

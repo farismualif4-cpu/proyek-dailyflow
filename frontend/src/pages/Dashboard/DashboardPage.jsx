@@ -118,26 +118,37 @@ const DashboardPage = () => {
   return (
     <div>
       {/* Welcome Banner */}
-      <div
-        style={{
-          marginBottom: '2rem',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '1rem',
-        }}
-      >
+      <div className="dashboard-hero">
         <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0 }}>
-            Halo, {user?.name || 'Teman'}! 👋
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              color: '#a5b4fc',
+              backgroundColor: 'rgba(99, 102, 241, 0.16)',
+              border: '1px solid rgba(99, 102, 241, 0.28)',
+              padding: '0.2rem 0.65rem',
+              borderRadius: '9999px',
+              marginBottom: '0.6rem',
+            }}
+          >
+            <TrendingUp size={13} /> Ringkasan Produktivitas Harian
+          </div>
+          <h2 style={{ fontSize: '1.65rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+            Selamat datang, {user?.name || 'Teman'}!
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Berikut adalah ringkasan produktivitas harian Anda.
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.93rem', marginTop: '0.25rem' }}>
+            Pantau progres tugas, jaga streak kebiasaan, dan maksimalkan fokus hari ini bersama DailyFlow AI.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <Link to="/tasks" className="btn btn-primary btn-sm">
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <Link to="/ai" className="btn btn-primary btn-sm">
+            Tanya AI Assistant
+          </Link>
+          <Link to="/tasks" className="btn btn-secondary btn-sm">
             <Plus size={16} /> Tambah Tugas
           </Link>
           <Link to="/notes" className="btn btn-secondary btn-sm">

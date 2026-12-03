@@ -154,6 +154,8 @@ ${targetTaskContext}`;
         const userMessage = `Sasaran Perencanaan: "${goal}"`;
 
         let rawResponseText = "";
+        let isFallback = false;
+        let fallbackReason = null;
 
         // Environment test mock vs Real OpenAI call:
         // ATURAN KETAT: Mock HANYA aktif jika process.env.NODE_ENV === "test" DAN TEST_USE_AI_MOCK === "true"
@@ -168,6 +170,8 @@ ${targetTaskContext}`;
                 userMessage,
             });
             rawResponseText = aiResult.reply;
+            isFallback = Boolean(aiResult.isFallback);
+            fallbackReason = aiResult.fallbackReason || null;
         }
 
         // 2. Parse & Validasi respon AI secara ketat
@@ -196,6 +200,8 @@ ${targetTaskContext}`;
             analysis,
             scheduleRecommendation,
             proposals: createdProposals,
+            isFallback,
+            fallbackReason,
         };
     }
 

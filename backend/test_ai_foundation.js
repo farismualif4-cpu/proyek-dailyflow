@@ -374,26 +374,44 @@ async function runAiFoundationTests() {
         // TEST 14: Security Check: Mock Ditolak Jika Bukan Environment Test
         // ==========================================
         const originalEnv = process.env.NODE_ENV;
+        const originalFallback = process.env.AI_DEV_FALLBACK;
         try {
             process.env.NODE_ENV = "production";
+            process.env.AI_DEV_FALLBACK = "true";
             let securityPassed = false;
             try {
-                // Dalam production tanpa key yang valid, generateResponse tidak boleh mengembalikan mock
+                // Dalam production tanpa key yang valid, generateResponse tidak boleh mengembalikan mock/fallback
                 await openaiService.generateResponse({
                     systemPrompt: "Test",
                     userMessage: "Test",
                 });
             } catch (secError) {
                 // Harus throw error dan menolak mock
-                securityPassed = true;
+                securityPassed = secError.status !== 401;
             }
             assert(
                 securityPassed,
-                "18. Security Guard: Mock generator DITOLAK keras jika NODE_ENV !== 'test'"
+                "18. Security Guard: Mock & Dev Fallback DITOLAK keras jika NODE_ENV === 'production' (dan status != 401)"
             );
         } finally {
             process.env.NODE_ENV = originalEnv;
+            process.env.AI_DEV_FALLBACK = originalFallback;
         }
+
+        // ==========================================
+        // TEST 15: Upstream OpenAI 401 Error Mapping & Sanitasi Key
+        // ==========================================
+        const mappedAuthErr = openaiService.mapProviderError({
+            status: 401,
+            code: "expired_secret_key",
+            message: "Key sk-proj-SECRET1234567890ABCD expired",
+        });
+        assert(
+            mappedAuthErr.status === 502 &&
+                mappedAuthErr.code === "OPENAI_KEY_EXPIRED" &&
+                !mappedAuthErr.message.includes("SECRET1234567890"),
+            "19. Upstream OpenAI 401 dipetakan aman menjadi HTTP 502 (tidak memicu logout JWT) dan key tersanitasi"
+        );
 
         console.log(`\n==================================================================`);
         console.log(`HASIL TEST STAGE 1 (AI FOUNDATION): ${totalPass} PASS, ${totalFail} FAIL`);

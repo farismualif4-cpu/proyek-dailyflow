@@ -159,6 +159,8 @@ ${targetContent}
 """`;
 
         let rawResponseText = "";
+        let isFallback = false;
+        let fallbackReason = null;
 
         // Environment test mock vs Real OpenAI call:
         // ATURAN KETAT: Mock HANYA aktif jika process.env.NODE_ENV === "test" DAN TEST_USE_AI_MOCK === "true"
@@ -173,6 +175,8 @@ ${targetContent}
                 userMessage,
             });
             rawResponseText = aiResult.reply;
+            isFallback = Boolean(aiResult.isFallback);
+            fallbackReason = aiResult.fallbackReason || null;
         }
 
         // 3. Parse dan validasi respons AI secara ketat
@@ -209,6 +213,8 @@ ${targetContent}
             actionPoints: validActionPoints,
             proposals: createdProposals,
             noteId: noteId || null,
+            isFallback,
+            fallbackReason,
         };
     }
 
